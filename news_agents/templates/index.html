@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wire Desk — news agent dispatch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #0E1116;
+    --panel: #151A21;
+    --panel-2: #10141A;
+    --border: #262D38;
+    --text: #EDEFF2;
+    --muted: #8892A0;
+    --amber: #E8B339;
+    --amber-dim: #7A6326;
+    --teal: #4FD1C5;
+    --red: #E0645A;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .mono { font-family: 'IBM Plex Mono', monospace; }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 22px 32px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 22px;
+    letter-spacing: 0.01em;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .brand small {
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+
+  .dot.live {
+    background: var(--teal);
+    box-shadow: 0 0 0 4px rgba(79, 209, 197, 0.15);
+  }
+
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 40px 32px 80px;
+  }
+
+  /* --- pipeline rail --- */
+
+  .rail {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    margin-bottom: 48px;
+    padding: 28px 16px;
+  }
+
+  .stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 160px;
+  }
+
+  .node {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: 1.5px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--panel);
+    transition: border-color 0.3s, background 0.3s;
+    position: relative;
+  }
+
+  .node svg { width: 24px; height: 24px; stroke: var(--muted); transition: stroke 0.3s; }
+
+  .stage.active .node {
+    border-color: var(--amber);
+    background: rgba(232, 179, 57, 0.08);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  .stage.active .node svg { stroke: var(--amber); }
+
+  .stage.done .node { border-color: var(--teal); background: rgba(79, 209, 197, 0.08); }
+  .stage.done .node svg { stroke: var(--teal); }
+
+  .stage.error .node { border-color: var(--red); background: rgba(224, 100, 90, 0.08); }
+  .stage.error .node svg { stroke: var(--red); }
+
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(232, 179, 57, 0.25); }
+    50% { box-shadow: 0 0 0 8px rgba(232, 179, 57, 0); }
+  }
+
+  .stage-label {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .stage-sub {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    min-height: 14px;
+  }
+
+  .connector {
+    width: 90px;
+    height: 1.5px;
+    background: var(--border);
+    margin: 0 -6px;
+    align-self: flex-start;
+    margin-top: 27px;
+    transition: background 0.4s;
+  }
+  .connector.done { background: var(--teal); }
+
+  /* --- two-column layout --- */
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    gap: 24px;
+  }
+
+  @media (max-width: 880px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .panel-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  /* activity log */
+
+  .log {
+    padding: 14px 20px;
+    height: 420px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .log-row {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    color: var(--muted);
+    display: flex;
+    gap: 10px;
+  }
+
+  .log-row .t { color: #4A5568; flex-shrink: 0; }
+  .log-row.event-good .m { color: var(--teal); }
+  .log-row.event-bad .m { color: var(--red); }
+  .log-row.event-note .m { color: var(--text); }
+
+  /* control card */
+
+  .control {
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .field label {
+    display: block;
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .field input[type="text"] {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13.5px;
+  }
+
+  .field input[type="text"]:focus {
+    outline: none;
+    border-color: var(--amber-dim);
+  }
+
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  button.run {
+    background: var(--amber);
+    color: #1A1400;
+    border: none;
+    border-radius: 4px;
+    padding: 11px 16px;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+
+  button.run:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  button.run:not(:disabled):hover { opacity: 0.88; }
+
+  .schedule-info {
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.7;
+  }
+
+  .schedule-info strong { color: var(--text); font-weight: 500; }
+
+  /* results */
+
+  .results-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 40px 0 18px;
+  }
+
+  .results-head h2 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 18px;
+    margin: 0;
+  }
+
+  .empty-state {
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    padding: 40px 24px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+
+  .clip {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--amber);
+    border-radius: 3px;
+    padding: 18px 20px 22px;
+    margin-bottom: 14px;
+    clip-path: polygon(
+      0 0, 100% 0, 100% calc(100% - 6px),
+      97% 100%, 94% calc(100% - 6px), 91% 100%, 88% calc(100% - 6px),
+      85% 100%, 82% calc(100% - 6px), 79% 100%, 76% calc(100% - 6px),
+      73% 100%, 70% calc(100% - 6px), 67% 100%, 64% calc(100% - 6px),
+      61% 100%, 58% calc(100% - 6px), 55% 100%, 52% calc(100% - 6px),
+      49% 100%, 46% calc(100% - 6px), 43% 100%, 40% calc(100% - 6px),
+      37% 100%, 34% calc(100% - 6px), 31% 100%, 28% calc(100% - 6px),
+      25% 100%, 22% calc(100% - 6px), 19% 100%, 16% calc(100% - 6px),
+      13% 100%, 10% calc(100% - 6px), 7% 100%, 4% calc(100% - 6px), 0 100%
+    );
+  }
+
+  .clip h3 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 15.5px;
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+
+  .clip .meta {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    word-break: break-all;
+  }
+
+  .clip .meta a { color: var(--muted); }
+  .clip .summary { font-size: 14px; color: #D6DAE1; }
+
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    padding: 20px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">Wire Desk <small>multi-agent news dispatch</small></div>
+  <div class="status-pill"><span class="dot" id="live-dot"></span><span id="live-label">connecting</span></div>
+</header>
+
+<main>
+
+  <div class="rail">
+    <div class="stage" id="stage-researcher">
+      <div class="node">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="10.5" cy="10.5" r="6.5"/><line x1="20" y1="20" x2="15.4" y2="15.4"/>
+        </svg>
+      </div>
+      <div class="stage-label">Research</div>
+      <div class="stage-sub" id="sub-researcher">idle</div>
+    </div>
+    <div class="connector" id="conn-1"></div>
+    <div class="stage" id="stage-link_checker">
+      <div class="node">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 15l6-6"/><path d="M8 6.5l2-2a3.5 3.5 0 0 1 5 5l-1 1"/><path d="M16 17.5l-2 2a3.5 3.5 0 0 1-5-5l1-1"/>
+        </svg>
+      </div>
+      <div class="stage-label">Verify links</div>
+      <div class="stage-sub" id="sub-link_checker">idle</div>
+    </div>
+    <div class="connector" id="conn-2"></div>
+    <div class="stage" id="stage-summarizer">
+      <div class="node">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 4h9l4 4v12H6z"/><line x1="9" y1="10" x2="15" y2="10"/><line x1="9" y1="13.5" x2="15" y2="13.5"/><line x1="9" y1="17" x2="12.5" y2="17"/>
+        </svg>
+      </div>
+      <div class="stage-label">Summarize</div>
+      <div class="stage-sub" id="sub-summarizer">idle</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-head">Activity log</div>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">This week</div>
+      <div class="control">
+        <div class="field">
+          <label for="topic-input">Topic</label>
+          <input type="text" id="topic-input" value="{{ default_topic }}" dir="auto">
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="send-telegram"> Send result to Telegram
+        </label>
+        <button class="run" id="run-btn">Run now</button>
+        <div class="schedule-info">
+          Scheduled dispatch: <strong>{{ schedule_label }} · {{ timezone }}</strong><br>
+          Default topic: <strong>{{ default_topic }}</strong><br>
+          Each week the bot asks for a new topic on Telegram and waits 5 minutes before falling back to the default.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="results-head">
+    <h2>Latest dispatch</h2>
+  </div>
+  <div id="results">
+    <div class="empty-state" id="empty-state">No dispatch yet. Run the pipeline or wait for the Thursday schedule.</div>
+  </div>
+
+</main>
+
+<footer>wire desk · local pipeline · qwen3:0.6b via ollama</footer>
+
+<script>
+  const logEl = document.getElementById('log');
+  const resultsEl = document.getElementById('results');
+  const emptyState = document.getElementById('empty-state');
+  const runBtn = document.getElementById('run-btn');
+  const topicInput = document.getElementById('topic-input');
+  const sendTelegram = document.getElementById('send-telegram');
+  const liveDot = document.getElementById('live-dot');
+  const liveLabel = document.getElementById('live-label');
+
+  const stageOrder = ['researcher', 'link_checker', 'summarizer'];
+
+  function logLine(message, cls) {
+    const row = document.createElement('div');
+    row.className = 'log-row' + (cls ? ' ' + cls : '');
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+    const m = document.createElement('span');
+    m.className = 'm';
+    m.textContent = message;
+    m.dir = 'auto';
+    row.appendChild(t);
+    row.appendChild(m);
+    logEl.appendChild(row);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setStage(name, status) {
+    const el = document.getElementById('stage-' + name);
+    if (!el) return;
+    el.classList.remove('active', 'done', 'error');
+    if (status) el.classList.add(status);
+  }
+
+  function setStageSub(name, text) {
+    const el = document.getElementById('sub-' + name);
+    if (el) el.textContent = text;
+  }
+
+  function resetRail() {
+    stageOrder.forEach(s => { setStage(s, null); setStageSub(s, 'idle'); });
+    document.getElementById('conn-1').classList.remove('done');
+    document.getElementById('conn-2').classList.remove('done');
+  }
+
+  function clearResults() {
+    resultsEl.innerHTML = '';
+  }
+
+  function addResultCard(title, summary, link, source) {
+    if (emptyState) emptyState.remove();
+    const card = document.createElement('div');
+    card.className = 'clip';
+    const h3 = document.createElement('h3');
+    h3.textContent = title;
+    h3.dir = 'auto';
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const a = document.createElement('a');
+    a.href = link;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = link;
+    meta.textContent = (source ? source + ' · ' : '');
+    meta.appendChild(a);
+    const p = document.createElement('div');
+    p.className = 'summary';
+    p.textContent = summary;
+    p.dir = 'auto';
+    card.appendChild(h3);
+    card.appendChild(meta);
+    card.appendChild(p);
+    resultsEl.appendChild(card);
+  }
+
+  function setRunning(running) {
+    runBtn.disabled = running;
+    runBtn.textContent = running ? 'Running…' : 'Run now';
+  }
+
+  function handleEvent(evt) {
+    switch (evt.type) {
+      case 'state':
+        if (evt.running) setRunning(true);
+        break;
+
+      case 'run_start':
+        resetRail();
+        clearResults();
+        setRunning(true);
+        logLine(`Run started — topic "${evt.topic}"`, 'event-note');
+        break;
+
+      case 'schedule_trigger':
+        logLine('Weekly schedule fired', 'event-note');
+        break;
+
+      case 'telegram_question_sent':
+        logLine("Asked Telegram for this week's topic", 'event-note');
+        break;
+
+      case 'waiting_for_reply':
+        logLine(`Waiting up to ${Math.round(evt.timeout_seconds / 60)} min for a reply…`, 'event-note');
+        break;
+
+      case 'topic_selected':
+        logLine(`Topic: "${evt.topic}" (${evt.source === 'telegram_reply' ? 'from Telegram reply' : 'default, no reply'})`, 'event-good');
+        topicInput.value = evt.topic;
+        break;
+
+      case 'stage_start':
+        setStage(evt.stage, 'active');
+        setStageSub(evt.stage, evt.message);
+        logLine(evt.message, 'event-note');
+        break;
+
+      case 'stage_done':
+        setStage(evt.stage, 'done');
+        setStageSub(evt.stage, evt.message);
+        logLine(evt.message, 'event-good');
+        if (evt.stage === 'researcher') document.getElementById('conn-1').classList.add('done');
+        if (evt.stage === 'link_checker') document.getElementById('conn-2').classList.add('done');
+        break;
+
+      case 'article_found':
+        logLine(`Found: ${evt.title}`, null);
+        break;
+
+      case 'link_checked':
+        logLine(`${evt.working ? 'OK' : 'DEAD'} (${evt.status ?? 'error'}) — ${evt.title}`, evt.working ? 'event-good' : 'event-bad');
+        break;
+
+      case 'summary_start':
+        logLine(`Summarizing: ${evt.title}`, null);
+        break;
+
+      case 'summary_done':
+        logLine(`Summary ready: ${evt.title}`, 'event-good');
+        addResultCard(evt.title, evt.summary, evt.link, evt.source);
+        break;
+
+      case 'telegram_sent':
+        logLine('Dispatch sent to Telegram', 'event-good');
+        break;
+
+      case 'pipeline_finished':
+        setRunning(false);
+        logLine('Pipeline finished', 'event-good');
+        break;
+
+      case 'error':
+        logLine('Error: ' + evt.message, 'event-bad');
+        setRunning(false);
+        break;
+    }
+  }
+
+  function connect() {
+    const es = new EventSource('/api/events');
+    es.onopen = () => { liveDot.classList.add('live'); liveLabel.textContent = 'live'; };
+    es.onerror = () => { liveDot.classList.remove('live'); liveLabel.textContent = 'reconnecting…'; };
+    es.onmessage = (e) => {
+      try { handleEvent(JSON.parse(e.data)); } catch (err) { console.error(err); }
+    };
+  }
+  connect();
+
+  runBtn.addEventListener('click', async () => {
+    const topic = topicInput.value.trim() || '{{ default_topic }}';
+    setRunning(true);
+    try {
+      const res = await fetch('/api/run', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({topic: topic, send_to_telegram: sendTelegram.checked})
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        logLine('Could not start run: ' + (data.error || res.statusText), 'event-bad');
+        setRunning(false);
+      }
+    } catch (err) {
+      logLine('Could not reach server: ' + err.message, 'event-bad');
+      setRunning(false);
+    }
+  });
+</script>
+
+</body>
+</html>
