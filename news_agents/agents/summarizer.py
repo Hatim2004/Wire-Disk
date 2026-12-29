@@ -1,7 +1,7 @@
 """Agent 3: Summarizer
 
 Fetches best-effort article text and asks a local Ollama model
-(qwen3:0.6b by default) to write a short factual summary.
+(OLLAMA_MODEL in config.py) to write a short factual summary.
 """
 import sys
 import os
@@ -9,22 +9,29 @@ import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import requests
-from bs4 import BeautifulSoup
+import trafilatura
 from config import OLLAMA_HOST, OLLAMA_MODEL, REQUEST_TIMEOUT, SUMMARY_LANGUAGE
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NewsAgentBot/1.0)"}
+MIN_TEXT_CHARS = 400  # with less than this, a model only pads out the headline
 
 
-def fetch_article_text(url: str, max_chars: int = 3000) -> str:
-    """Best-effort extraction of visible paragraph text from a news page."""
+def fetch_article_text(url: str, max_chars: int = 8000) -> str:
+    """Best-effort extraction of the article body, without menus and ads."""
     try:
         resp = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         resp.raise_for_status()
-        soup = BeautifulSoup(resp.text, "html.parser")
-        paragraphs = [p.get_text(" ", strip=True) for p in soup.find_all("p")]
-        return " ".join(paragraphs)[:max_chars]
+        return (trafilatura.extract(resp.content) or "")[:max_chars]
     except Exception:
         return ""
+
+
+def strip_thinking(content: str) -> str:
+    """Remove model reasoning, including when a <think> tag is missing its pair."""
+    if "</think>" in content:  # the opening tag is often missing, so cut at the last close
+        content = content.rsplit("</think>", 1)[1]
+    content = content.split("<think>", 1)[0]  # opened but never closed
+    return content.strip()
 
 
 def call_ollama(prompt: str, system: str = "") -> str:
@@ -36,37 +43,49 @@ def call_ollama(prompt: str, system: str = "") -> str:
 
     resp = requests.post(
         f"{OLLAMA_HOST}/api/chat",
-        json={"model": OLLAMA_MODEL, "messages": messages, "stream": False},
-        timeout=120,
+        json={
+            "model": OLLAMA_MODEL,
+            "messages": messages,
+            "stream": False,
+            "think": False,
+            "options": {"temperature": 0.2, "num_ctx": 8192},
+        },
+        timeout=300,
     )
     resp.raise_for_status()
     data = resp.json()
-    return data.get("message", {}).get("content", "").strip()
+    content = data.get("message", {}).get("content", "")
+    return strip_thinking(content)
 
 
 def summarize_article(article: dict) -> str:
-    """Produce a short (3-4 sentence) summary for a single article."""
+    """Produce a short (2-3 sentence) summary for a single article."""
     title = article.get("title", "")
     snippet = article.get("summary_snippet", "")
     url = article.get("link_check", {}).get("final_url", article.get("link", ""))
 
-    body_text = fetch_article_text(url)
-    source_text = body_text if len(body_text) > 200 else snippet
+    body_text = article.get("body_text") or fetch_article_text(url)
+    source_text = body_text if len(body_text) >= MIN_TEXT_CHARS else snippet
+    if len(source_text) < MIN_TEXT_CHARS:
+        return "[no summary: could not read the article, it may be paywalled or blocked]"
 
     system = (
         f"You are a concise, neutral news summarizer. Write a factual summary in "
-        f"3-4 sentences using only the given text. Do not invent facts. No opinions. "
+        f"2-3 sentences using only the given text: who, what, key numbers, and why it "
+        f"matters. Do not invent facts. No opinions. Do not repeat the headline, and "
+        f"never mention 'the article' or 'the source'. "
         f"Write the summary in {SUMMARY_LANGUAGE}, regardless of what language the "
         f"source text is in. Do not include any reasoning or thinking tags in your "
         f"output, just the summary itself."
     )
     prompt = (
         f"Headline: {title}\n\n"
-        f"Article text (may be partial):\n{source_text}\n\n"
-        f"Write a 3-4 sentence summary of this news article, in {SUMMARY_LANGUAGE}."
+        f"Text (may be partial):\n{source_text}\n\n"
+        f"Write a 2-3 sentence summary of this news story, in {SUMMARY_LANGUAGE}."
     )
     try:
-        return call_ollama(prompt, system=system)
+        summary = call_ollama(prompt, system=system)
+        return summary or "[summary unavailable: the model returned only reasoning]"
     except requests.exceptions.ConnectionError:
         return "[summary unavailable: could not connect to Ollama — is it running? (ollama serve)]"
     except Exception as e:

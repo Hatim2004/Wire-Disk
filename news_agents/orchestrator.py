@@ -19,7 +19,8 @@ import datetime as dt
 from agents.researcher import research_news
 from agents.link_checker import check_links
 from agents.summarizer import summarize_article
-from config import MAX_ARTICLES
+from config import MAX_ARTICLES, OLLAMA_MODEL
+from telegram_bot import STORY_BREAK
 
 
 def run_pipeline(topic: str, max_results: int = MAX_ARTICLES, on_progress=None):
@@ -67,7 +68,7 @@ def run_pipeline(topic: str, max_results: int = MAX_ARTICLES, on_progress=None):
         message=f"{len(working)} working, {len(broken)} broken",
     )
 
-    emit("stage_start", stage="summarizer", message="Writing summaries with qwen3:0.6b")
+    emit("stage_start", stage="summarizer", message=f"Writing summaries with {OLLAMA_MODEL}")
     results = []
     for article in working:
         emit("summary_start", title=article["title"])
@@ -118,24 +119,18 @@ def render_markdown(topic: str, results: list[dict], broken: list[dict]) -> str:
 
 
 def render_telegram_text(topic: str, results: list[dict], broken: list[dict]) -> str:
-    """Plain-text version formatted for a Telegram message (no markdown syntax)."""
-    header = f"News dispatch: {topic}"
-    sub = f"{len(results)} stories"
-    if broken:
-        sub += f", {len(broken)} skipped"
-    lines = [header, sub, ""]
+    """All stories in one string; telegram_bot sends each one as its own message."""
+    return STORY_BREAK.join(render_telegram_messages(topic, results))
 
+
+def render_telegram_messages(topic: str, results: list[dict]) -> list[str]:
+    """One plain-text message per story."""
     if not results:
-        lines.append("No working articles found this time.")
-        return "\n".join(lines)
-
-    for i, r in enumerate(results, 1):
-        lines.append(f"{i}. {r['title']}")
-        lines.append(r["final_summary"])
-        lines.append(r["link_check"]["final_url"])
-        lines.append("")
-
-    return "\n".join(lines)
+        return [f"No readable news found for: {topic}"]
+    return [
+        f"{r['title']}\n\n{r['final_summary']}\n\n{r['link_check']['final_url']}"
+        for r in results
+    ]
 
 
 def main():

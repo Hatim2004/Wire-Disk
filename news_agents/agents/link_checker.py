@@ -1,8 +1,9 @@
 """Agent 2: Link Checker
 
 Verifies that a news URL actually resolves and is reachable before
-we bother summarizing it. Google News RSS links are redirects, so we
-follow them and record the final resolved URL.
+we bother summarizing it. Google News RSS links don't redirect over plain
+HTTP (the redirect happens in JavaScript), so we decode them first to get
+the publisher's real URL.
 """
 import sys
 import os
@@ -10,9 +11,21 @@ import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import requests
+from googlenewsdecoder import gnewsdecoder
 from config import REQUEST_TIMEOUT
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NewsAgentBot/1.0)"}
+
+
+def resolve_google_news(url: str) -> str | None:
+    """Turn a news.google.com link into the publisher's URL (None on failure)."""
+    if "news.google.com" not in url:
+        return url
+    try:
+        decoded = gnewsdecoder(url, interval=1)
+        return decoded.get("decoded_url")
+    except Exception:
+        return None
 
 
 def check_link(url: str) -> dict:
@@ -22,6 +35,11 @@ def check_link(url: str) -> dict:
     don't support HEAD properly.
     """
     result = {"url": url, "working": False, "status_code": None, "final_url": url, "error": None}
+    real_url = resolve_google_news(url)
+    if not real_url:
+        result["error"] = "could not decode Google News link"
+        return result
+    url = result["final_url"] = real_url
     try:
         resp = requests.head(url, headers=HEADERS, timeout=REQUEST_TIMEOUT, allow_redirects=True)
         if resp.status_code >= 400 or resp.status_code == 405:
